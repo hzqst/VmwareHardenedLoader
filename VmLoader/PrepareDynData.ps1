@@ -140,17 +140,28 @@ function Update-KphManifest {
             $fieldsById[$id] = $fieldsNode
         }
 
+        # CustomBuildTool only understands these file classes and throws on any other name.
+        $supportedFileNames = @('ntoskrnl.exe', 'ntkrla57.exe', 'lxcore.sys')
+
         $supportedFirmwareRecords = 0
         $unsupportedFirmwareRecords = 0
-        foreach ($dataNode in $dataNodes) {
+        $filteredDataRecords = 0
+        foreach ($dataNode in @($dataNodes)) {
             $fileName = $dataNode.GetAttribute('file')
-            if ($fileName -ne 'ntoskrnl.exe' -and $fileName -ne 'ntkrla57.exe') {
+            $fieldId = $dataNode.InnerText.Trim()
+
+            if ($supportedFileNames -notcontains $fileName) {
+                [void]$dataNode.ParentNode.RemoveChild($dataNode)
+                $filteredDataRecords++
                 continue
             }
 
-            $fieldId = $dataNode.InnerText.Trim()
             if (-not $fieldsById.ContainsKey($fieldId)) {
                 throw "Downloaded dynamic data XML references missing fields id $fieldId."
+            }
+
+            if ($fileName -ne 'ntoskrnl.exe' -and $fileName -ne 'ntkrla57.exe') {
+                continue
             }
 
             $resource = $fieldsById[$fieldId].SelectSingleNode("field[@name='ExpFirmwareTableResource']")
@@ -172,6 +183,8 @@ function Update-KphManifest {
             throw 'Downloaded dynamic data XML contains no usable firmware records.'
         }
 
+        $document.Save($downloadPath)
+
         if (Test-Path -LiteralPath $ManifestPath) {
             [System.IO.File]::Replace($downloadPath, $ManifestPath, $backupPath, $true)
             Remove-Item -LiteralPath $backupPath -Force
@@ -180,7 +193,7 @@ function Update-KphManifest {
             Move-Item -LiteralPath $downloadPath -Destination $ManifestPath
         }
 
-        Write-Host "Validated KPH XML: $supportedFirmwareRecords firmware records, $unsupportedFirmwareRecords unsupported records."
+        Write-Host "Validated KPH XML: $supportedFirmwareRecords firmware records, $unsupportedFirmwareRecords unsupported records, $filteredDataRecords non-kernel records filtered."
     }
     finally {
         if (Test-Path -LiteralPath $downloadPath) {
